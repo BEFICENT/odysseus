@@ -234,9 +234,9 @@ def test_badges_and_escaping():
       out.hostile = agentAccessNotice([tool('<img src=x onerror=alert(1)>', 'undeclared')]);
       out.hostileBadge = agentAccessBadge({ name: 'w', qualified_name: '"><img src=x>', agent_access: 'write' });
     """)
-    assert "Agent: read" in out["read"] and "is-off" not in out["read"]
+    assert "Agent: read" in out["read"] and "admin-badge-off" not in out["read"]
     assert "Agent: when named" in out["write"] and "mcp__srv__create" in out["write"]
-    assert "Agent: no" in out["off"] and "is-off" in out["off"]
+    assert "Agent: no" in out["off"] and "admin-badge-off" in out["off"]
     assert out["none"] == ""
     assert out["inherited"] == ["", "", "", ""]
     assert "<img" not in out["hostile"] and "&lt;img" in out["hostile"]

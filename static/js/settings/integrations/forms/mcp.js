@@ -22,13 +22,13 @@ export function agentAccessBadge(tool) {
     read: ['Agent: read', '', 'Declared read tool. While it is enabled, the agent can call it in Agent mode.'],
     write: ['Agent: when named', '',
       `Declared write tool. While it is enabled, the agent can call it when your message includes ${_qualifiedName(tool)}.`],
-    undeclared: ['Agent: no', ' is-off', "Not declared, so the agent can't call it."],
-    remote: ['Agent: no', ' is-off', "The agent can't call tools from SSE or HTTP servers."],
-    ineligible: ['Agent: no', ' is-off', `Declared, but the agent still can't call it. ${_INELIGIBLE_RULES}`],
+    undeclared: ['Agent: no', ' admin-badge-off', "Not declared, so the agent can't call it."],
+    remote: ['Agent: no', ' admin-badge-off', "The agent can't call tools from SSE or HTTP servers."],
+    ineligible: ['Agent: no', ' admin-badge-off', `Declared, but the agent still can't call it. ${_INELIGIBLE_RULES}`],
   };
   if (!Object.hasOwn(badges, tool.agent_access)) return '';
   const [label, modifier, help] = badges[tool.agent_access];
-  return `<span class="mcp-agent-badge${modifier}" title="${escapeHtml(help)}">${label}</span>`;
+  return `<span class="admin-badge${modifier} mcp-agent-badge" title="${escapeHtml(help)}">${label}</span>`;
 }
 
 // Counts every listed tool, enabled or not, so toggling a checkbox never
