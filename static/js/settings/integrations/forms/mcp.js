@@ -1,6 +1,65 @@
 // MCP server integration form. Extracted from the unified integrations host.
 
 import { byId as el } from '../../dom.js';
+import { escapeHtml } from '../../../shared/domain/html.js';
+
+const CONFIG_REFERENCE_URL = 'https://github.com/odysseus-dev/odysseus/blob/dev/website/configuration-reference.md';
+
+function _qualifiedName(tool) {
+  return tool.qualified_name || `mcp__${tool.server_id}__${tool.name}`;
+}
+
+// agent_access comes from the server's request-authority check
+// (local_mcp_tool_access): "read" and "write" are tools the agent may call,
+// "undeclared", "remote" and "ineligible" are reasons it can't. Any other
+// value, such as "unavailable" or a missing one, shows nothing.
+const _AGENT_ACCESS_BLOCKED = new Set(['undeclared', 'remote', 'ineligible']);
+const _INELIGIBLE_RULES = 'A read tool must be marked read-only by its server (or, when unmarked, start with a read ' +
+  'verb such as search_ or get_), a tool can\'t be in both variables, and destructive or delete tools are never allowed.';
+
+export function agentAccessBadge(tool) {
+  const badges = {
+    read: ['Agent: read', '', 'Declared read tool. While it is enabled, the agent can call it in Agent mode.'],
+    write: ['Agent: when named', '',
+      `Declared write tool. While it is enabled, the agent can call it when your message includes ${_qualifiedName(tool)}.`],
+    undeclared: ['Agent: no', ' is-off', "Not declared, so the agent can't call it."],
+    remote: ['Agent: no', ' is-off', "The agent can't call tools from SSE or HTTP servers."],
+    ineligible: ['Agent: no', ' is-off', `Declared, but the agent still can't call it. ${_INELIGIBLE_RULES}`],
+  };
+  if (!Object.hasOwn(badges, tool.agent_access)) return '';
+  const [label, modifier, help] = badges[tool.agent_access];
+  return `<span class="mcp-agent-badge${modifier}" title="${escapeHtml(help)}">${label}</span>`;
+}
+
+// Counts every listed tool, enabled or not, so toggling a checkbox never
+// leaves the notice stale.
+export function agentAccessNotice(tools) {
+  const blocked = tools.filter(t => _AGENT_ACCESS_BLOCKED.has(t.agent_access));
+  if (!blocked.length) return '';
+  const ref = `<a href="${CONFIG_REFERENCE_URL}" target="_blank" rel="noopener noreferrer">Configuration reference</a>`;
+  if (blocked.some(t => t.agent_access === 'remote')) {
+    return '<div class="mcp-agent-notice" role="note"><strong>The agent can\'t use tools from this server.</strong> ' +
+      `Only tools from stdio MCP servers can be made available to the agent, not SSE or HTTP servers. ${ref}</div>`;
+  }
+  const undeclared = blocked.filter(t => t.agent_access === 'undeclared');
+  const which = blocked.length === tools.length ? 'any of these tools'
+    : `${blocked.length} of these tools`;
+  let html = `<div class="mcp-agent-notice" role="note"><strong>The agent can't use ${which}` +
+    `${undeclared.length ? ' yet' : ''}.</strong>`;
+  if (undeclared.length) {
+    html += ' It only gets MCP tools that are declared in the environment Odysseus runs with. ' +
+      'Add their names to <code>ODYSSEUS_LOCAL_MCP_READ_TOOLS</code> (tools that only read) or ' +
+      '<code>ODYSSEUS_LOCAL_MCP_WRITE_TOOLS</code>, then restart Odysseus. ' +
+      `The agent can call a declared write tool when your message names it in full. ${ref}` +
+      `<div class="mcp-agent-names">Undeclared: <code>${undeclared.map(t => escapeHtml(_qualifiedName(t))).join(',')}</code></div>`;
+  }
+  const ineligible = blocked.length - undeclared.length;
+  if (ineligible) {
+    html += `<div class="mcp-agent-names">${ineligible === 1 ? '1 declared tool' : `${ineligible} declared tools`} ` +
+      `still can't be used. ${_INELIGIBLE_RULES}${undeclared.length ? '' : ` ${ref}`}</div>`;
+  }
+  return html + '</div>';
+}
 
 // ── MCP form — full management view ──
 export async function showMcpForm({ formEl, renderList, closeForm }, editId) {
@@ -74,7 +133,7 @@ export async function showMcpForm({ formEl, renderList, closeForm }, editId) {
       const servers = await res.json();
       const srv = servers.find(s => (s.id || s.name) === editId);
       if (!srv) { formEl.innerHTML = '<div class="admin-card" style="margin-top:8px">Server not found</div>'; return; }
-      const esc = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;');
+      const esc = s => escapeHtml(s || '');
       const statusColor = srv.needs_oauth ? '#e5a33a' : srv.status === 'connected' ? 'var(--green,#50fa7b)' : srv.status === 'error' ? 'var(--red)' : 'var(--fg)';
       const toolInfo = srv.status === 'connected' ? `${srv.enabled_tool_count}/${srv.tool_count} tools` : '';
       const statusText = srv.needs_oauth ? 'Needs authorization' : srv.status === 'connected' ? `Connected (${toolInfo})` : srv.status === 'error' ? `Error: ${esc(srv.error || 'unknown')}` : 'Disconnected';
@@ -124,7 +183,7 @@ export async function showMcpForm({ formEl, renderList, closeForm }, editId) {
           const tools = await tr.json();
           if (tools.length) {
             const disabled = new Set(tools.filter(t => t.is_disabled).map(t => t.name));
-            panel.innerHTML = `<div class="mcp-tools-header"><span>Tools</span><span style="display:flex;gap:8px;align-items:center"><span class="mcp-tools-count">${tools.length - disabled.size}/${tools.length} enabled</span><a href="#" id="uf-mcp-all">All</a> <a href="#" id="uf-mcp-none">None</a></span></div><div class="mcp-tools-list">${tools.map(t => `<label title="${esc(t.description)}"><input type="checkbox" data-mcp-tool-name="${esc(t.name)}" ${!t.is_disabled ? 'checked' : ''}><span><strong>${esc(t.name)}</strong> <span style="opacity:0.5">— ${esc((t.description||'').slice(0,80))}</span></span></label>`).join('')}</div>`;
+            panel.innerHTML = `${agentAccessNotice(tools)}<div class="mcp-tools-header"><span>Tools</span><span style="display:flex;gap:8px;align-items:center"><span class="mcp-tools-count">${tools.length - disabled.size}/${tools.length} enabled</span><a href="#" id="uf-mcp-all">All</a> <a href="#" id="uf-mcp-none">None</a></span></div><div class="mcp-tools-list">${tools.map(t => `<label title="${esc(t.description)}"><input type="checkbox" data-mcp-tool-name="${esc(t.name)}" ${!t.is_disabled ? 'checked' : ''}><span><strong>${esc(t.name)}</strong> <span style="opacity:0.5">— ${esc((t.description||'').slice(0,80))}</span></span>${agentAccessBadge(t)}</label>`).join('')}</div>`;
             const saveFn = async () => {
               const dis = [];
               panel.querySelectorAll('input[type=checkbox]').forEach(cb => { if (!cb.checked) dis.push(cb.dataset.mcpToolName); });

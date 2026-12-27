@@ -613,6 +613,68 @@ def interpret_request(request_text, *, history=(), workspace=None, active_docume
     return SemanticIntent(families, selected, required_read_operation_for_request(request_text, history))
 
 
+def local_mcp_tool_access(name) -> str:
+    """Whether request authority can admit a user MCP tool, and if not, why.
+
+    Returns "read" or "write" for a declared local tool that passes every
+    check. Otherwise it returns the reason: "builtin", "unavailable" (no
+    manager, or the server is not connected), "remote" (an SSE or HTTP
+    server), "undeclared", or "ineligible" (declared, but a check fails).
+    Request authority admits only "read" and "write", and then only when
+    the request asks for the tool. The MCP settings view shows the same
+    answer, so it cannot drift from what the agent may call.
+
+    It reads the process-wide MCP manager, as the declaration and capability
+    checks in src.tool_capabilities do, so every check sees the same manager.
+    """
+    from src.tool_capabilities import (
+        LOCAL_MCP_READ_TOOLS_ENV, LOCAL_MCP_WRITE_TOOLS_ENV,
+        _local_mcp_tools, _is_declared_local_mcp_read_tool,
+        _is_declared_local_mcp_write_tool, capabilities_for_tool, ToolEffect,
+    )
+    from src.tool_utils import get_mcp_manager
+
+    parts = name.split("__", 2) if isinstance(name, str) else ()
+    if len(parts) != 3 or parts[0] != "mcp":
+        return "ineligible"
+    _, server, bare = parts
+    manager = get_mcp_manager()
+    if manager is None:
+        return "unavailable"
+    if manager.is_builtin(server):
+        return "builtin"
+    conn = manager.get_server_status(server)
+    transport = conn.get("transport")
+    if conn.get("status") != "connected" or not transport:
+        return "unavailable"
+    if transport != "stdio":
+        return "remote"
+    if name not in _local_mcp_tools(LOCAL_MCP_READ_TOOLS_ENV) | _local_mcp_tools(LOCAL_MCP_WRITE_TOOLS_ENV):
+        return "undeclared"
+    resource = manager.resource_identity(name)
+    if resource is None or resource.namespace != "mcp" or resource.endpoint_id != f"stdio:{server}":
+        return "ineligible"
+    rows = manager._tools.get(server, [])
+    row = next((item for item in rows if item.get("name") == bare), None)
+    if row is None:
+        return "ineligible"
+    read_ok = _is_declared_local_mcp_read_tool(name)
+    write_ok = _is_declared_local_mcp_write_tool(name)
+    if not (read_ok or write_ok):
+        return "ineligible"
+    caps = capabilities_for_tool(name)
+    if not caps.known or caps.effects != frozenset({
+        ToolEffect.READ_PRIVATE if read_ok else ToolEffect.WRITE_PRIVATE
+    }):
+        return "ineligible"
+    ann = row.get("annotations") or {}
+    destructive = ann.get("destructiveHint") if isinstance(ann, dict) else getattr(ann, "destructiveHint", None)
+    if destructive is True:
+        return "ineligible"
+    if write_ok and re.match(r"^(?:delete|remove|erase|destroy|drop|purge)(?:_|$)", bare, re.I):
+        return "ineligible"
+    return "read" if read_ok else "write"
+
 
 def _trusted_local_mcp_request_tools(request_text: str, intent: SemanticIntent, *,
                                      include_declared_reads=False) -> set[str]:
@@ -623,11 +685,7 @@ def _trusted_local_mcp_request_tools(request_text: str, intent: SemanticIntent, 
     read operations and explicitly requested non-destructive write verbs. Other
     MCP domains require the user to name the qualified operation explicitly.
     """
-    from src.tool_capabilities import (
-        LOCAL_MCP_READ_TOOLS_ENV, LOCAL_MCP_WRITE_TOOLS_ENV,
-        _local_mcp_tools, _is_declared_local_mcp_read_tool,
-        _is_declared_local_mcp_write_tool, capabilities_for_tool, ToolEffect,
-    )
+    from src.tool_capabilities import LOCAL_MCP_READ_TOOLS_ENV, LOCAL_MCP_WRITE_TOOLS_ENV, _local_mcp_tools
     from src.tool_utils import get_mcp_manager
 
     manager = get_mcp_manager()
@@ -659,37 +717,11 @@ def _trusted_local_mcp_request_tools(request_text: str, intent: SemanticIntent, 
     declared = _local_mcp_tools(LOCAL_MCP_READ_TOOLS_ENV) | _local_mcp_tools(LOCAL_MCP_WRITE_TOOLS_ENV)
     admitted = set()
     for name in sorted(declared):
-        parts = name.split("__", 2)
-        if len(parts) != 3 or parts[0] != "mcp":
+        access = local_mcp_tool_access(name)
+        if access not in {"read", "write"}:
             continue
-        _, server, bare = parts
-        if manager.is_builtin(server):
-            continue
-        conn = manager.get_server_status(server)
-        if conn.get("status") != "connected" or conn.get("transport") != "stdio":
-            continue
-        resource = manager.resource_identity(name)
-        if resource is None or resource.namespace != "mcp" or resource.endpoint_id != f"stdio:{server}":
-            continue
-        rows = manager._tools.get(server, [])
-        row = next((item for item in rows if item.get("name") == bare), None)
-        if row is None:
-            continue
-        read_ok = _is_declared_local_mcp_read_tool(name)
-        write_ok = _is_declared_local_mcp_write_tool(name)
-        if not (read_ok or write_ok):
-            continue
-        caps = capabilities_for_tool(name)
-        if not caps.known or caps.effects != frozenset({
-            ToolEffect.READ_PRIVATE if read_ok else ToolEffect.WRITE_PRIVATE
-        }):
-            continue
-        ann = row.get("annotations") or {}
-        destructive = ann.get("destructiveHint") if isinstance(ann, dict) else getattr(ann, "destructiveHint", None)
-        if destructive is True:
-            continue
-        if write_ok and re.match(r"^(?:delete|remove|erase|destroy|drop|purge)(?:_|$)", bare, re.I):
-            continue
+        read_ok, write_ok = access == "read", access == "write"
+        bare = name.split("__", 2)[2]
 
         # Exact qualified names in the trusted request permit any configured
         # and validated local operation. Model/tool content is not an input.

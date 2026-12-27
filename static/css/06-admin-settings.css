@@ -252,6 +252,48 @@
   margin: 0;
   flex-shrink: 0;
 }
+/* Whether the agent may call an MCP tool (see local_mcp_tool_access). The
+   label > span rule above would otherwise stretch and clip the badge. */
+.mcp-tools-list label > .mcp-agent-badge {
+  flex: 0 0 auto;
+  min-width: auto;
+  overflow: visible;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  opacity: 0.7;
+  white-space: nowrap;
+}
+.mcp-tools-list label > .mcp-agent-badge.is-off {
+  opacity: 0.5;
+}
+.mcp-agent-notice {
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warn) 8%, transparent);
+}
+.mcp-agent-notice a {
+  color: var(--red);
+}
+.mcp-agent-notice code {
+  font-family: 'Fira Code', monospace;
+  font-size: 10px;
+  overflow-wrap: anywhere;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+.mcp-agent-names {
+  margin-top: 4px;
+}
+.mcp-agent-names code {
+  user-select: all;
+}
 /* Dot-style toggle (mirrors .note-check-dot) for the Add Models row,
    replacing the native checkbox while keeping it for click handling. */
 .adm-cb-hidden {
@@ -798,7 +840,7 @@ span[id$="-logo"] svg:not([width]) {
 [data-settings-panel] .admin-card > h2 > svg,
 #theme-popup .admin-card > h2 > svg,
 [data-settings-panel="added-models"] .adm-ep-section-head > svg {
-  color: var(--accent, var(--red));
+  color: var(--red);
 }
 .admin-ep-actions {
   display: flex;

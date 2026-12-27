@@ -123,6 +123,24 @@ def _is_legacy_google_flow(identifier: str) -> bool:
         db.close()
 
 
+def _mcp_agent_access(tool: dict):
+    """Whether the agent can call this tool, for display in MCP settings.
+
+    The answer comes from the same check request authority uses, against the
+    same process-wide manager. It is only a hint for the settings view: a
+    failure shows no hint instead of breaking the tool list, and it never
+    grants anything.
+    """
+    from src.agent_runtime.authority import local_mcp_tool_access
+
+    name = tool.get("qualified_name") or f"mcp__{tool.get('server_id')}__{tool.get('name')}"
+    try:
+        return local_mcp_tool_access(name)
+    except Exception:
+        logger.debug("Could not determine agent access for MCP tool %s", name, exc_info=True)
+        return None
+
+
 def _reject_internal_tool_mutation(request: Request) -> None:
     """Reject MCP server/policy/OAuth mutations initiated via the internal tool bridge."""
     headers = getattr(request, "headers", None)
@@ -431,6 +449,7 @@ def setup_mcp_routes(mcp_manager: McpManager):
         server_tools = [t for t in all_tools if t["server_id"] == server_id]
         for t in server_tools:
             t["is_disabled"] = t["name"] in disabled_set
+            t["agent_access"] = _mcp_agent_access(t)
         return server_tools
 
     @router.patch("/servers/{server_id}/tools")
